@@ -1,0 +1,8 @@
+{
+  "awsRegion": "ap-south-1",
+  "awsRoleArn": "",
+  "s3Bucket": "",
+  "cloudfrontDistributionId": "",
+  "supabaseUrl": "",
+  "supabasePublishableKey": ""
+}

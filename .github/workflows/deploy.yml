@@ -1,0 +1,82 @@
+# Every push: type check, lint and backend rule tests.
+# Push to main: also build the web app and upload it to AWS (S3 + CloudFront).
+# No AWS keys are stored anywhere: GitHub proves who it is to AWS (OIDC).
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npm test
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read deploy settings
+        id: cfg
+        run: |
+          f=deploy/config.json
+          for k in awsRegion awsRoleArn s3Bucket cloudfrontDistributionId supabaseUrl supabasePublishableKey; do
+            echo "$k=$(jq -r ".$k" $f)" >> "$GITHUB_OUTPUT"
+          done
+          if [ -z "$(jq -r .awsRoleArn $f)" ] || [ -z "$(jq -r .supabaseUrl $f)" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::deploy/config.json isn't filled in yet, so nothing was deployed."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v5
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          node-version: lts/*
+          cache: npm
+      - if: steps.cfg.outputs.ready == 'true'
+        run: npm ci
+      - name: Build web app
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ steps.cfg.outputs.supabaseUrl }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ steps.cfg.outputs.supabasePublishableKey }}
+          EXPO_PUBLIC_PAYMENTS: simulated
+        run: npm run build:web
+      - uses: aws-actions/configure-aws-credentials@v6
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          role-to-assume: ${{ steps.cfg.outputs.awsRoleArn }}
+          aws-region: ${{ steps.cfg.outputs.awsRegion }}
+      - name: Upload to S3 and refresh CloudFront
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          BUCKET: ${{ steps.cfg.outputs.s3Bucket }}
+          DIST: ${{ steps.cfg.outputs.cloudfrontDistributionId }}
+        run: |
+          # Hashed bundles never change: cache for a year. Everything else: always re-check.
+          aws s3 sync dist/_expo "s3://$BUCKET/_expo" --delete --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync dist "s3://$BUCKET" --delete --exclude "_expo/*" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DIST" --paths "/*" > /dev/null
+          url=$(aws cloudfront get-distribution --id "$DIST" --query 'Distribution.DomainName' --output text)
+          echo "### Live at https://$url" >> "$GITHUB_STEP_SUMMARY"

@@ -1,25 +1,46 @@
 {
   "expo": {
-    "name": "maango-app",
-    "slug": "maango-app",
+    "name": "Maango",
+    "slug": "maango",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "in.maango.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Maango uses the camera to take photos of items and their condition at handover.",
+        "NSPhotoLibraryUsageDescription": "Maango lets you pick photos of items you lend."
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFC21A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "in.maango.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Maango lets you pick photos of items you lend.",
+          "cameraPermission": "Maango uses the camera to take photos of items and their condition at handover."
+        }
+      ]
+    ],
+    "scheme": "maango",
+    "experiments": {
+      "typedRoutes": true
     }
   }
 }
